@@ -1,6 +1,6 @@
 // One toJSON transform shared by every schema: _id -> id, no __v.
 
-export function toJSONTransformation(doc, ret) {
+export function toJSONTransform(doc, ret) {
     const { _id, _v, ...rest } = ret;
     return { id: String(_id), ...rest };
 }
