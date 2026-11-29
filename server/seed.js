@@ -26,3 +26,24 @@ const books = [
   ['The Name of the Wind', 'Patrick Rothfuss', 2007, 'fantasy', true, 5, ['adventure']],
   ['Pale Blue Dot', 'Carl Sagan', 1994, 'science', false, null, []],
 ];
+
+try {
+  await mongoose.connect(uri, { serverSelectionTimeoutMS: 3000 });
+  await Promise.all([Author.init(), Book.init()]); // make sure the unique indexes exist
+  await Promise.all([Book.deleteMany({}), Author.deleteMany({})]);
+
+  const savedAuthors = await Author.insertMany(authors);
+  const idByName = new Map(savedAuthors.map((a) => [a.name, a.id]));
+  await Book.insertMany(
+    books.map(([title, name, year, genre, read, rating, tags]) => ({
+      title, author: idByName.get(name), year, genre, read, rating, tags,
+    }))
+  );
+  console.log(`Seeded ${authors.length} authors and ${books.length} books.`);
+} catch (err) {
+  console.error('Seeding failed:', err.message);
+  process.exitCode = 1;
+} finally {
+  await mongoose.disconnect();
+}
+
