@@ -30,3 +30,61 @@ const bookSchema = new mongoose.Schema(
       enum: { values: GENRES, message: `genre must be one of: ${GENRES.join(', ')}` },
       default: 'other',
     },
+    read: {
+      type: Boolean,
+      default: false,
+      cast: 'read must be true or false',
+      validate: {
+        // Runs when only `read` changes (PATCH { read: false } on a rated book).
+        // If `rating` changed too, the rating validator reports the problem instead.
+        validator: function (v) {
+          return v === true || this.rating == null || this.isModified('rating');
+        },
+        message: 'read cannot be false while the book has a rating (clear the rating too)',
+      },
+    },
+    rating: {
+      type: Number,
+      default: null,
+      min: [1, 'rating must be a whole number from 1 to 5, or null'],
+      max: [5, 'rating must be a whole number from 1 to 5, or null'],
+      cast: 'rating must be a number or null',
+      validate: [
+        {
+          validator: (v) => v == null || Number.isInteger(v),
+          message: 'rating must be a whole number from 1 to 5, or null',
+        },
+        {
+          // Runs when `rating` changes (PATCH { rating: 4 } on an unread book).
+          validator: function (v) {
+            return v == null || this.read === true;
+          },
+          message: 'rating is allowed only when read is true',
+        },
+      ],
+    },
+    // Embedded: tags belong to one book and are always loaded with it.
+    tags: {
+      type: [
+        {
+          type: String,
+          trim: true,
+          lowercase: true,
+          minLength: [1, 'each tag must have 1 to 20 characters'],
+          maxLength: [20, 'each tag must have 1 to 20 characters'],
+        },
+      ],
+      default: [],
+      validate: {
+        validator: (v) => v.length <= 5,
+        message: 'a book can have at most 5 tags',
+      },
+    },
+  },
+  { timestamps: true, strict: true, toJSON: { transform: toJSONTransform } }
+);
+
+// Unique title per author; the title is compared case-insensitively (collation strength 2).
+bookSchema.index({ author: 1, title: 1 }, { unique: true, collation: { locale: 'en', strength: 2 } });
+
+export default mongoose.model('Book', bookSchema);
