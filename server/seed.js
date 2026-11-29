@@ -13,3 +13,16 @@ const authors = [
   { name: 'Patrick Rothfuss', born: 1973 },
 ];
 
+// [title, author name, year, genre, read, rating, tags]
+const books = [
+  ['Dune', 'Frank Herbert', 1965, 'fiction', true, 5, ['classic', 'space']],
+  ['Children of Dune', 'Frank Herbert', 1976, 'fiction', false, null, ['space']],
+  ['The Hobbit', 'J.R.R. Tolkien', 1937, 'fantasy', true, 4, ['classic', 'adventure']],
+  ['The Fellowship of the Ring', 'J.R.R. Tolkien', 1954, 'fantasy', false, null, []],
+  ['A Brief History of Time', 'Stephen Hawking', 1988, 'science', true, 4, ['physics']],
+  ['Cosmos', 'Carl Sagan', 1980, 'science', false, null, ['space', 'physics']],
+  ['Sapiens', 'Yuval Noah Harari', 2011, 'history', false, null, []],
+  ['Homo Deus', 'Yuval Noah Harari', 2015, 'non-fiction', true, 3, []],
+  ['The Name of the Wind', 'Patrick Rothfuss', 2007, 'fantasy', true, 5, ['adventure']],
+  ['Pale Blue Dot', 'Carl Sagan', 1994, 'science', false, null, []],
+];
