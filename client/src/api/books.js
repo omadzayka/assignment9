@@ -10,8 +10,8 @@ export async function listBooks(filters, signal) {
   return { books: data, total: Number(headers.get('X-Total-Count')) || 0 };
 }
 
-export const getStats = (signal) => request('/api/stats', { signal });
-export const createBook = (book) => request('/api/books', { method: 'POST', body: book });
-export const replaceBook = (id, book) => request(`/api/books/${id}`, { method: 'PUT', body: book });
-export const patchBook = (id, changes) => request(`/api/books/${id}`, { method: 'PATCH', body: changes });
-export const deleteBook = (id) => request(`/api/books/${id}`, { method: 'DELETE' });
+export const getStats = async (signal) => (await request('/api/stats', { signal })).data;
+export const createBook = async (book) => (await request('/api/books', { method: 'POST', body: book })).data;
+export const replaceBook = async (id, book) => (await request(`/api/books/${id}`, { method: 'PUT', body: book })).data;
+export const patchBook = async (id, changes) => (await request(`/api/books/${id}`, { method: 'PATCH', body: changes })).data;
+export const deleteBook = async (id) => (await request(`/api/books/${id}`, { method: 'DELETE' })).data;
