@@ -1,6 +1,6 @@
 const GENRES = ['fiction', 'non-fiction', 'science', 'history', 'fantasy', 'other'];
 
-export default function Filters({ filters, onChange }) {
+export default function Filters({ filters, authors, onChange }) {
   const set = (name) => (e) => onChange({ ...filters, [name]: e.target.value });
 
   return (
