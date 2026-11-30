@@ -1,12 +1,18 @@
 import { useState } from 'react';
+import ErrorMessage from './ErrorMessage.jsx';
 
 const GENRES = ['fiction', 'non-fiction', 'science', 'history', 'fantasy', 'other'];
-const EMPTY = { title: '', author: '', year: '', genre: 'fiction', read: false, rating: '' };
+const EMPTY = { title: '', author: '', year: '', genre: 'fiction', read: false, rating: '', tags: '' };
+
+// "a, b ,, c" -> ['a', 'b', 'c']
+const parseTags = (text) => text.split(',').map((t) => t.trim()).filter((t) => t !== '');
 
 // Used for both adding (initial = null) and editing (initial = book).
-export default function BookForm({ initial, onSubmit, onCancel }) {
+export default function BookForm({ initial, authors, onSubmit, onCancel }) {
   const [values, setValues] = useState(
-    initial ? { ...initial, rating: initial.rating ?? '' } : EMPTY
+    initial
+      ? { ...initial, author: initial.author?.id ?? '', rating: initial.rating ?? '', tags: initial.tags.join(', ') }
+      : EMPTY
   );
   const [pending, setPending] = useState(false);
   const [error, setError] = useState(null);
@@ -25,10 +31,11 @@ export default function BookForm({ initial, onSubmit, onCancel }) {
         genre: values.genre,
         read: values.read,
         rating: values.read && values.rating !== '' ? Number(values.rating) : null,
+        tags: parseTags(values.tags),
       });
       if (!initial) setValues(EMPTY);
     } catch (err) {
-      setError(err.message); // the server's message, shown as-is
+      setError(err); // message and details come from the server
     } finally {
       setPending(false);
     }
@@ -39,12 +46,20 @@ export default function BookForm({ initial, onSubmit, onCancel }) {
       <h3>{initial ? `Edit “${initial.title}”` : 'Add a book'}</h3>
       <div className="row">
         <label>Title<input value={values.title} onChange={(e) => set('title', e.target.value)} /></label>
-        <label>Author<input value={values.author} onChange={(e) => set('author', e.target.value)} /></label>
+        <label>Author
+          <select value={values.author} onChange={(e) => set('author', e.target.value)}>
+            <option value="">Select an author…</option>
+            {authors.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+          </select>
+        </label>
         <label>Year<input type="number" value={values.year} onChange={(e) => set('year', e.target.value)} /></label>
         <label>Genre
           <select value={values.genre} onChange={(e) => set('genre', e.target.value)}>
             {GENRES.map((g) => <option key={g} value={g}>{g}</option>)}
           </select>
+        </label>
+        <label>Tags (comma separated)
+          <input value={values.tags} onChange={(e) => set('tags', e.target.value)} />
         </label>
         <label>Read
           <input type="checkbox" checked={values.read}
@@ -57,7 +72,7 @@ export default function BookForm({ initial, onSubmit, onCancel }) {
           </select>
         </label>
       </div>
-      {error && <p className="error" role="alert">{error}</p>}
+      <ErrorMessage error={error} />
       <div className="row">
         <button type="submit" disabled={pending}>{pending ? 'Saving…' : initial ? 'Save changes' : 'Add book'}</button>
         {onCancel && <button type="button" onClick={onCancel} disabled={pending}>Cancel</button>}
