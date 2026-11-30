@@ -101,3 +101,52 @@ export default function App() {
       )
     );
   };
+
+ const handleAddAuthor = async (data) => {
+    await createAuthor(data);
+    setAuthorsKey((k) => k + 1);
+  };
+  const handleDeleteAuthor = async (author) => {
+    await deleteAuthor(author.id); // a 409 throws here and AuthorPanel shows the server's message
+    setAuthorsKey((k) => k + 1);
+    setFilters((f) => (f.author === author.id ? { ...f, author: '', page: 1 } : f));
+  };
+
+  // Any filter change goes back to page 1.
+  const handleFilterChange = (next) => setFilters({ ...next, page: 1 });
+  const handlePageChange = (page) => setFilters((f) => ({ ...f, page }));
+
+  return (
+    <main>
+      <h1>Reading List</h1>
+      <StatsPanel stats={stats} error={statsError?.message} />
+      <ErrorMessage error={authorsError} prefix="Could not load authors: " />
+
+      <AuthorPanel authors={authors} onAdd={handleAddAuthor} onDelete={handleDeleteAuthor} />
+
+      {editing ? (
+        <BookForm key={editing.id} initial={editing} authors={authors} onSubmit={handleEdit} onCancel={() => setEditing(null)} />
+      ) : (
+        <BookForm authors={authors} onSubmit={handleAdd} />
+      )}
+
+      <Filters filters={filters} authors={authors} onChange={handleFilterChange} />
+      <ErrorMessage error={actionError} />
+
+      {loading && <p>Loading books…</p>}
+      <ErrorMessage error={error} prefix="Could not load books: " />
+      {!loading && !error && books.length === 0 && <p className="muted">No books match these filters.</p>}
+      {!error && books.length > 0 && (
+        <ul style={{ padding: 0 }}>
+          {books.map((b) => (
+            <BookItem key={b.id} book={b} busy={busy} onToggleRead={handleToggleRead}
+              onRate={handleRate} onEdit={setEditing} onDelete={handleDelete} />
+          ))}
+        </ul>
+      )}
+      {!error && (
+        <Pagination page={filters.page} total={total} pageSize={PAGE_SIZE} disabled={loading} onPageChange={handlePageChange} />
+      )}
+    </main>
+  );
+}
