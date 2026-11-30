@@ -82,7 +82,20 @@ MongoDB sorts `null` **before** every number. So with `order=asc` the books **wi
 Run `./curl-tests.sh` (Git Bash or WSL; in PowerShell run the commands one by one with `curl.exe`) after `npm run seed`, with the server running, and paste the output here.
 
 ```text
-TODO: paste the output of ./curl-tests.sh
+TODO: 
+$ curl --include http://localhost:3000/api/books?genre=fantasy&sort=year&order=desc&limit=2
+HTTP/1.1 200 OK
+Access-Control-Allow-Origin: http://localhost:5173
+Access-Control-Expose-Headers: X-Total-Count,Location
+X-Total-Count: 3
+Content-Type: application/json; charset=utf-8
+Content-Length: 586
+
+[{"id":"6b0d629192e7342e9cf86035","title":"The Name of the Wind","author":{"id":"6b0d629192e7342e9cf8602c","name":"Patrick Rothfuss"},"year":2007,"genre":"fantasy","read":true,"rating":5,"tags":["adventure"],"__v":0,"createdAt":"2026-11-30T11:48:33.772Z","updatedAt":"2026-11-30T11:48:33.772Z"},{"id":"6b0d629192e7342e9cf86030","title":"The Fellowship of the Ring","author":{"id":"6b0d629192e7342e9cf86028","name":"J.R.R. Tolkien"},"year":1954,"genre":"fantasy","read":false,"rating":null,"tags":[],"__v":0,"createdAt":"2026-11-30T11:48:33.772Z","updatedAt":"2026-11-30T11:48:33.772Z"}]
+
+
+$ curl --include http://localhost:3000/api/books/6b0d629192e7342e9cf8602d
+HTTP/1.1 200 OK
 ```
 
 The script covers all required cases:
@@ -114,7 +127,51 @@ docker compose exec mongo mongosh readinglist --quiet --eval "db.books.getIndexe
 ```
 
 ```text
-TODO: paste the output of the three commands
+TODO:
+docker compose exec mongo mongosh readinglist --quiet --eval "db.books.findOne()"
+{
+  _id: ObjectId('6b0d629192e7342e9cf8602d'),
+  title: 'Dune',
+  author: ObjectId('6b0d629192e7342e9cf86027'),
+  year: 1965,
+  genre: 'fiction',
+  read: true,
+  rating: 5,
+  tags: [ 'classic', 'space' ],
+  __v: 0,
+  createdAt: ISODate('2026-11-30T11:48:33.771Z'),
+  updatedAt: ISODate('2026-11-30T11:48:33.771Z')
+}
+
+docker compose exec mongo mongosh readinglist --quiet --eval "db.authors.findOne()"
+{
+  _id: ObjectId('6b0d629192e7342e9cf86027'),
+  name: 'Frank Herbert',
+  born: 1920,
+  __v: 0,
+  createdAt: ISODate('2026-11-30T11:48:33.761Z'),
+  updatedAt: ISODate('2026-11-30T11:48:33.761Z')
+}
+docker compose exec mongo mongosh readinglist --quiet --eval "db.books.getIndexes()"
+{ v: 2, key: { _id: 1 }, name: '_id_' },
+  {
+    v: 2,
+    key: { author: 1, title: 1 },
+    name: 'author_1_title_1',
+    unique: true,
+    collation: {
+      locale: 'en',
+      caseLevel: false,
+      caseFirst: 'off',
+      strength: 2,
+      numericOrdering: false,
+      alternate: 'non-ignorable',
+      maxVariable: 'punct',
+      normalization: false,
+      backwards: false,
+      version: '57.1'
+    }
+  }
 ```
 
 What to look for and explain (check it against your own output):
