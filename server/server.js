@@ -293,4 +293,34 @@ app.delete('/api/books/:id', route(async (req, res) => {
   res.status(204).end();
 }));
 
+// fallback and errors
 
+app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
+
+//Four parameters: Express treats this as the error handler
+app.use((err, req, res, next) => {
+  if (err.type === 'entity.parse.failed') {
+    return res.status(400).json({error: 'Malformed JSON in request body'});
+  }
+  console.error(err);
+  res.status(500).json({error:'Something went wrong'});
+});
+
+//start: connect first, then listen
+
+async function start() {
+  const safeUri = MONGODB_URI.replace(/\/\/[^@/]*@/, '//***@'); // never log a password
+  try {
+    await mongoose.connect(MONGODB_URI, { serverSelectionTimeoutMS: 3000 });
+    await Promise.all([Author.init(), Book.init()]); // indexes are ready before we accept requests
+  } catch (err) {
+    console.error(`Cannot use MongoDB at ${safeUri}: ${err.message}`);
+    console.error('Is the database running? Try: docker compose up -d');
+    process.exit(1);
+  }
+  app.listen(PORT, () =>
+    console.log(`Server on http://localhost:${PORT} (CORS origin: ${CLIENT_ORIGIN}, db: ${safeUri})`)
+  );
+}
+
+start();
