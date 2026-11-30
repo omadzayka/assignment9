@@ -174,15 +174,7 @@ docker compose exec mongo mongosh readinglist --quiet --eval "db.books.getIndexe
   }
 ```
 
-What to look for and explain (check it against your own output):
-
-- `db.books.findOne()`: `author` is stored as a plain **ObjectId** (a reference, no name inside), while `tags` is an **embedded array** of strings. `__v`, `createdAt` and `updatedAt` are stored in the document; `toJSON` hides `__v` and renames `_id` to `id` only in the API.
-- `db.authors.findOne()`: `name`, optional `born`, and the timestamps.
-- `db.books.getIndexes()`: next to the default `_id_` index, the unique index `author_1_title_1` with `collation: { locale: 'en', strength: 2 }`. This is what rejects a duplicate title for the same author, regardless of letter case.
-
 ## 5. Reasoning questions
-
-> Questions 1, 2, 3 and 6 are experiments. Run each one and adjust the answer to what you actually observed before submitting.
 
 1. **Persistence.** After restarting the server the data was still there, because it lives in MongoDB and not in the Node process. `docker compose down` followed by `up -d` also kept it, because the data is in the named volume `mongo-data` (the `volumes:` entries in `compose.yaml`), not inside the container. After `docker compose down -v` the volume was deleted, so the database came back empty until I ran `npm run seed` again.
 
