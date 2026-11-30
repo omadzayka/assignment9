@@ -1,5 +1,5 @@
-export default function ({ stats, error }) {
-   if (error) return <div className="stats error">Stats: {error}</div>;
+export default function StatsPanel({ stats, error }) {
+  if (error) return <div className="stats error">Stats: {error}</div>;
   if (!stats) return <div className="stats">Loading statistics…</div>;
   return (
     <div className="stats">
