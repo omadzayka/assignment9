@@ -5,10 +5,14 @@ export default function Filters({ filters, authors, onChange }) {
 
   return (
     <div className="row">
-      <input type="search" placeholder="Search title or author" value={filters.q} onChange={set('q')} />
+      <input type="search" placeholder="Search title" value={filters.q} onChange={set('q')} />
       <select value={filters.genre} onChange={set('genre')} aria-label="Genre">
         <option value="">All genres</option>
         {GENRES.map((g) => <option key={g} value={g}>{g}</option>)}
+      </select>
+      <select value={filters.author} onChange={set('author')} aria-label="Author">
+        <option value="">All authors</option>
+        {authors.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
       </select>
       <select value={filters.read} onChange={set('read')} aria-label="Read status">
         <option value="">Read and unread</option>
@@ -16,9 +20,8 @@ export default function Filters({ filters, authors, onChange }) {
         <option value="false">Unread</option>
       </select>
       <select value={filters.sort} onChange={set('sort')} aria-label="Sort by">
-        <option value="">Sort: default</option>
+        <option value="">Sort: date added</option>
         <option value="title">Title</option>
-        <option value="author">Author</option>
         <option value="year">Year</option>
         <option value="rating">Rating</option>
       </select>

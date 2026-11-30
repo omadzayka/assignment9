@@ -4,33 +4,51 @@ import Filters from './components/Filters.jsx';
 import StatsPanel from './components/StatsPanel.jsx';
 import BookForm from './components/BookForm.jsx';
 import BookItem from './components/BookItem.jsx';
+import AuthorPanel from './components/Author.jsx';
+import Pagination from './components/Pagination.jsx';
+import ErrorMessage from './components/ErrorMessage.jsx';
 
+const PAGE_SIZE = 10;
 const INITIAL_FILTERS = { q: '', genre: '', read: '', sort: '', order: 'asc' };
 
 export default function App() {
   const [filters, setFilters] = useState(INITIAL_FILTERS);
   const [books, setBooks] = useState([]);
+  const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [stats, setStats] = useState(null);
   const [statsError, setStatsError] = useState(null);
-  const [reloadKey, setReloadKey] = useState(0); // bump after every successful change
+  const [authors, setAuthors] = useState([]);
+  const [authorsError, setAuthorsError] = useState(null);
+  const [reloadKey, setReloadKey] = useState(0); // bump after every successful book change
+  const [authorsKey, setAuthorsKey] = useState(0); // bump after every successful author change
   const [editing, setEditing] = useState(null);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState(null);
 
-  // List: new request whenever filters change; stale responses are ignored.
+  // Books: a new request whenever a filter, the page or reloadKey changes; stale responses are ignored.
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true);
     setError(null);
-    // order is meaningless without a sort field, but harmless; omit it when not sorting
-    const params = { ...filters, order: filters.sort ? filters.order : '' };
+    const { page, order, ...rest } = filters;
+    const params = { ...rest, order: filters.sort ? order : '', page, limit: PAGE_SIZE };
     listBooks(params, controller.signal)
-      .then((data) => { setBooks(data); setLoading(false); })
+      .then(({ books: list, total: count }) => {
+        const lastPage = Math.max(1, Math.ceil(count / PAGE_SIZE));
+        if (list.length === 0 && page > lastPage) {
+          // Never stay on an empty page: go to the last page that exists.
+          setFilters((f) => ({ ...f, page: lastPage }));
+          return;
+        }
+        setBooks(list);
+        setTotal(count);
+        setLoading(false);
+      })
       .catch((err) => {
         if (err.name === 'AbortError') return; // superseded by a newer request
-        setError(err.message);
+        setError(err);
         setLoading(false);
       });
     return () => controller.abort();
@@ -40,60 +58,46 @@ export default function App() {
     const controller = new AbortController();
     getStats(controller.signal)
       .then((data) => { setStats(data); setStatsError(null); })
-      .catch((err) => { if (err.name !== 'AbortError') setStatsError(err.message); });
+      .catch((err) => { if (err.name !== 'AbortError') setStatsError(err); });
     return () => controller.abort();
   }, [reloadKey]);
 
-  // Runs a mutation; the screen only changes after the server confirms (via reload).
-  async function mutate(action) {
+  useEffect(() => {
+    const controller = new AbortController();
+    listAuthors(controller.signal)
+      .then((data) => { setAuthors(data); setAuthorsError(null); })
+      .catch((err) => { if (err.name !== 'AbortError') setAuthorsError(err); });
+    return () => controller.abort();
+  }, [authorsKey]);
+
+  // Runs a book mutation; the screen only changes after the server confirms (via reload).
+  async function mutate(action, onSuccess) {
     setBusy(true);
     setActionError(null);
     try {
       await action();
+      onSuccess?.(); // runs together with the reload below, so there is a single new request
       setReloadKey((k) => k + 1);
     } finally {
       setBusy(false);
     }
   }
 
-  const handleAdd = (data) => mutate(() => createBook(data));
-  const handleEdit = (data) => mutate(() => replaceBook(editing.id, data)).then(() => setEditing(null));
-  // Row actions (toggle, rate, delete) have no form, so show their errors in the banner.
-  const safe = (fn) => fn().catch((err) => setActionError(err.message));
+  // Row actions have no form, so their errors go to the banner.
+  const safe = (fn) => fn().catch((err) => setActionError(err));
 
+  const handleAdd = (data) => mutate(() => createBook(data));
+  const handleEdit = (data) => mutate(() => replaceBook(editing.id, data), () => setEditing(null));
   const handleToggleRead = (book) =>
     safe(() => mutate(() => patchBook(book.id, book.read ? { read: false, rating: null } : { read: true })));
   const handleRate = (book, rating) => safe(() => mutate(() => patchBook(book.id, { rating })));
   const handleDelete = (book) => {
     if (!window.confirm(`Delete “${book.title}”?`)) return;
-    safe(() => mutate(() => deleteBook(book.id)));
+    const wasLastOnPage = books.length === 1 && filters.page > 1;
+    safe(() =>
+      mutate(
+        () => deleteBook(book.id),
+        () => { if (wasLastOnPage) setFilters((f) => ({ ...f, page: f.page - 1 })); }
+      )
+    );
   };
-
-  return (
-    <main>
-      <h1>Reading List</h1>
-      <StatsPanel stats={stats} error={statsError} />
-
-      {editing ? (
-        <BookForm key={editing.id} initial={editing} onSubmit={handleEdit} onCancel={() => setEditing(null)} />
-      ) : (
-        <BookForm onSubmit={handleAdd} />
-      )}
-
-      <Filters filters={filters} onChange={setFilters} />
-      {actionError && <p className="error" role="alert">{actionError}</p>}
-
-      {loading && <p>Loading books…</p>}
-      {error && <p className="error" role="alert">Could not load books: {error}</p>}
-      {!loading && !error && books.length === 0 && <p className="muted">No books match these filters.</p>}
-      {!error && books.length > 0 && (
-        <ul style={{ padding: 0 }}>
-          {books.map((b) => (
-            <BookItem key={b.id} book={b} busy={busy} onToggleRead={handleToggleRead}
-              onRate={handleRate} onEdit={setEditing} onDelete={handleDelete} />
-          ))}
-        </ul>
-      )}
-    </main>
-  );
-}
