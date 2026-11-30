@@ -4,7 +4,7 @@ import Filters from './components/Filters.jsx';
 import StatsPanel from './components/StatsPanel.jsx';
 import BookForm from './components/BookForm.jsx';
 import BookItem from './components/BookItem.jsx';
-import AuthorPanel from './components/Author.jsx';
+import AuthorPanel from './components/AuthorPanel';
 import Pagination from './components/Pagination.jsx';
 import ErrorMessage from './components/ErrorMessage.jsx';
 
