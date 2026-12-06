@@ -1,18 +1,34 @@
+// config.js is imported first: it exits with a clear message if JWT_SECRET is missing or weak.
+import { PORT, CLIENT_ORIGIN, MONGODB_URI, BCRYPT_COST } from './config.js';
 import express from 'express';
 import cors from 'cors';
 import mongoose from 'mongoose';
+import bcrypt from 'bcrypt';
 import Author from './models/Author.js';
 import Book, { GENRES } from './models/Book.js';
-
-const PORT = process.env.PORT || 3000;
-const CLIENT_ORIGIN = process.env.CLIENT_ORIGIN || 'http://localhost:5173';
-const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/readinglist';
+import User from './models/User.js';
+import { requestLogger } from './middleware/requestLogger.js';
+import { validateId } from './middleware/validateId.js';
+import { requireAuth, requireRole, signToken, sendUnauthorized } from './middleware/auth.js';
 
 if (process.env.MONGOOSE_DEBUG === 'true') mongoose.set('debug', true);
 
 const app = express();
-// Single origin; expose the headers the client needs to read.
-app.use(cors({ origin: CLIENT_ORIGIN, exposedHeaders: ['X-Total-Count', 'Location'] }));
+
+// ---------- middleware, in this order (see README, "Middleware order") ----------
+
+// 1. Logger first, so every request is logged, including the ones that end in 401 or 400.
+app.use(requestLogger);
+// 2. CORS before requireAuth: the browser's preflight (OPTIONS) never carries a token
+//    and must still get its Access-Control-Allow-* answer.
+app.use(
+  cors({
+    origin: CLIENT_ORIGIN,
+    allowedHeaders: ['Content-Type', 'Authorization'],
+    exposedHeaders: ['X-Total-Count', 'Location'],
+  })
+);
+// 3. JSON bodies, needed by the public auth routes below.
 app.use(express.json());
 
 
@@ -42,9 +58,9 @@ function dbErrorToResponse(err) {
     return { status: 400, body: { error: `Invalid value for "${err.path}"` } };
   }
   if (err?.code === 11000) {
-    const what = err.keyPattern?.title
-      ? 'A book with this title and author already exists'
-      : 'An author with this name already exists';
+    let what = 'An author with this name already exists';
+    if (err.keyPattern?.email) what = 'An account with this email already exists';
+    else if (err.keyPattern?.title) what = 'You already have a book with this title and author';
     return { status: 409, body: { error: what } };
   }
   return null;
@@ -61,25 +77,38 @@ const route = (handler) => async (req, res, next) => {
   }
 };
 
-// Returns the id, or answers 400 and returns null
-function checkId(req, res) {
-  const { id } = req.params;
-  if (!mongoose.isObjectIdOrHexString(id)) {
-    bad(res, `"${id}" is not a valid id`);
-    return null;
-  }
-  return id;
-}
-
-//A book's author must be the id of an existing author. Return's with message or Null.
+// A book's author must be the id of an existing author. Returns a message, or null.
+// (Authors are shared, so any user may use any author.)
 async function authorProblem(value) {
   if (value === undefined) return null;
-  if (typeof value !=='string'|| !mongoose.isObjectIdOrHexString(value)) {
-    'author must be the id of an existing author';
+  if (typeof value !== 'string' || !mongoose.isObjectIdOrHexString(value)) {
+    return 'author must be the id of an existing author';
   }
-  if (!(await Author.exists({ _id: value }))) returns  `author ${value} does not exist`;
+  if (!(await Author.exists({ _id: value }))) return `author ${value} does not exist`;
   return null;
 }
+
+// The same 404 for "does not exist" and "belongs to someone else": the client cannot
+// tell the two apart, so it cannot find out which ids other users have.
+const bookNotFound = (res, id) => res.status(404).json({ error: `Book ${id} not found` });
+
+// bcrypt uses only the first 72 BYTES of a password (see README). A longer password
+// would be silently cut, so it is rejected instead. Bytes, not characters: "é" is 2 bytes.
+const MIN_PASSWORD_LENGTH = 8;
+const MAX_PASSWORD_BYTES = 72;
+function passwordProblem(password) {
+  if (password.length < MIN_PASSWORD_LENGTH) {
+    return `password must have at least ${MIN_PASSWORD_LENGTH} characters`;
+  }
+  if (Buffer.byteLength(password, 'utf8') > MAX_PASSWORD_BYTES) {
+    return `password must be at most ${MAX_PASSWORD_BYTES} bytes long (UTF-8)`;
+  }
+  return null;
+}
+
+// Compared against when the email is unknown, so that "unknown email" costs the same
+// bcrypt time as "wrong password" (see README, timing). Computed once at startup.
+const DUMMY_HASH = await bcrypt.hash('dummy password, never matches anything', BCRYPT_COST);
 
 const populateAuthor = (book) => book.populate('author', 'name' );
 
@@ -130,16 +159,54 @@ function parseBookQuery(query) {
   };
 }
 
-// Authors
+// ---------- 4. public routes (registered BEFORE requireAuth) ----------
+
+app.post('/api/auth/register', route(async (req, res) => {
+  if (!isObject(req.body)) return bad(res, 'request body must be a JSON object');
+  const { email, password } = req.body; // "role" and any other field are ignored
+  if (typeof email !== 'string' || typeof password !== 'string') {
+    return bad(res, 'email and password must be strings');
+  }
+  const problem = passwordProblem(password);
+  if (problem) return bad(res, problem);
+
+  const user = new User({ email }); // role is always the default: 'user'
+  await user.validate(['email']); // a bad email is a 400 before ~250 ms are spent hashing
+  user.passwordHash = await bcrypt.hash(password, BCRYPT_COST);
+  await user.save(); // a duplicate email -> unique index -> 11000 -> 409
+  res.status(201).location('/api/me').json(user); // toJSON removes passwordHash
+}));
+
+app.post('/api/auth/login', route(async (req, res) => {
+  if (!isObject(req.body)) return bad(res, 'request body must be a JSON object');
+  const { email, password } = req.body;
+  if (typeof email !== 'string' || typeof password !== 'string') {
+    return bad(res, 'email and password must be strings');
+  }
+  // Emails are stored in lower case, so lower-casing the input compares case-insensitively.
+  const user = await User.findOne({ email: email.trim().toLowerCase() }).select('+passwordHash');
+  // Always run bcrypt, even for an unknown email, so both failures take the same time.
+  const matches = await bcrypt.compare(password, user ? user.passwordHash : DUMMY_HASH);
+  if (!user || !matches) return sendUnauthorized(res, 'Invalid email or password');
+
+  res.json({ token: signToken(user), user });
+}));
+
+// ---------- 5. requireAuth on whole path prefixes ----------
+// Everything below these prefixes needs a valid token, including routes added later.
+app.use(['/api/me', '/api/books', '/api/stats', '/api/authors'], requireAuth);
+
+app.get('/api/me', (req, res) => res.json(req.user));
+
+// ---------- 6. protected routes: authors (shared by all users) ----------
 
 app.get('/api/authors', route(async (req, res) => {
   const authors = await Author.find().collation(COLLATION).sort({ name: 1 });
   res.json(authors);
 }));
 
-app.get('/api/authors/:id', route(async (req, res) => {
-  const id = checkId(req, res);
-  if (!id) return;
+app.get('/api/authors/:id', validateId, route(async (req, res) => {
+  const { id } = req.params;
   const author = await Author.findById(id);
   if (!author) return res.status(404).json({ error: `Author ${id} not found` });
   res.json(author);
@@ -151,9 +218,9 @@ app.post('/api/authors', route(async (req, res) => {
   res.status(201).location(`/api/authors/${author.id}`).json(author);
 }));
 
-app.patch('/api/authors/:id', route(async (req, res) => {
-  const id = checkId(req, res);
-  if (!id) return;
+// Admin only. The role is checked before the id: a normal user gets 403 whatever the id.
+app.patch('/api/authors/:id', requireRole('admin'), validateId, route(async (req, res) => {
+  const { id } = req.params;
   if (!isObject(req.body)) return bad(res, 'request body must be a JSON object');
   const author = await Author.findById(id);
   if (!author) return res.status(404).json({ error: `Author ${id} not found` });
@@ -162,11 +229,11 @@ app.patch('/api/authors/:id', route(async (req, res) => {
   res.json(author);
 }));
 
-app.delete('/api/authors/:id', route(async (req, res) => {
-  const id = checkId(req, res);
-  if (!id) return;
+app.delete('/api/authors/:id', requireRole('admin'), validateId, route(async (req, res) => {
+  const { id } = req.params;
   const author = await Author.findById(id);
   if (!author) return res.status(404).json({ error: `Author ${id} not found` });
+  // Books of ANY user count here: an author is shared, so nobody's book may lose its author.
   const bookCount = await Book.countDocuments({ author: id });
   if (bookCount > 0) {
     return res.status(409).json({
@@ -177,12 +244,13 @@ app.delete('/api/authors/:id', route(async (req, res) => {
   res.status(204).end();
 }));
 
-// books
+// ---------- books: every query includes owner: req.user._id ----------
 
 app.get('/api/books', route(async (req, res) => {
   const parsed = parseBookQuery(req.query);
   if (parsed.error) return bad(res, parsed.error);
-  const { filter, sortSpec, limit, page } = parsed;
+  const { sortSpec, limit, page } = parsed;
+  const filter = { ...parsed.filter, owner: req.user._id };
 
   // The page and the total run at the same time.
   const [books, total] = await Promise.all([
@@ -198,8 +266,11 @@ app.get('/api/books', route(async (req, res) => {
 }));
 
 app.get('/api/stats', route(async (req, res) => {
+  // aggregate() does not cast like find() does: owner must already be an ObjectId (it is).
+  const mine = { $match: { owner: req.user._id } };
   const [totals, genres] = await Promise.all([
     Book.aggregate([
+      mine,
       {
         $group: {
           _id: null,
@@ -209,7 +280,7 @@ app.get('/api/stats', route(async (req, res) => {
         },
       },
     ]),
-    Book.aggregate([{ $group: { _id: '$genre', count: { $sum: 1 } } }, { $sort: { _id: 1 } }]),
+    Book.aggregate([mine, { $group: { _id: '$genre', count: { $sum: 1 } } }, { $sort: { _id: 1 } }]),
   ]);
   const t = totals[0] ?? { total: 0, read: 0, averageRating: null };
   res.json({
@@ -221,33 +292,32 @@ app.get('/api/stats', route(async (req, res) => {
   });
 }));
 
-app.get('/api/books/:id', route(async (req, res) => {
-  const id = checkId(req, res);
-  if (!id) return;
-  const book = await Book.findById(id).populate('author', 'name');
-  if (!book) return res.status(404).json({ error: `Book ${id} not found` });
+app.get('/api/books/:id', validateId, route(async (req, res) => {
+  const { id } = req.params;
+  const book = await Book.findOne({ _id: id, owner: req.user._id }).populate('author', 'name');
+  if (!book) return bookNotFound(res, id);
   res.json(book);
 }));
 
 app.post('/api/books', route(async (req, res) => {
   if (!isObject(req.body)) return bad(res, 'request body must be a JSON object');
-  const data = pick(req.body, BOOK_FIELDS); // id and unknown fields are dropped
+  const data = pick(req.body, BOOK_FIELDS); // id, owner and unknown fields are dropped
   const problem = await authorProblem(data.author);
   if (problem) return bad(res, problem);
-  const book = await Book.create(data); // a duplicate is rejected by the unique index (11000)
+  // The owner always comes from the token's user, never from the body.
+  const book = await Book.create({ ...data, owner: req.user._id }); // duplicate -> 11000 -> 409
   await populateAuthor(book);
   res.status(201).location(`/api/books/${book.id}`).json(book);
 }));
 
 // find -> change -> save(): Mongoose validates the whole book.
-app.put('/api/books/:id', route(async (req, res) => {
-  const id = checkId(req, res);
-  if (!id) return;
+app.put('/api/books/:id', validateId, route(async (req, res) => {
+  const { id } = req.params;
   if (!isObject(req.body)) return bad(res, 'request body must be a JSON object');
-  const book = await Book.findById(id);
-  if (!book) return res.status(404).json({ error: `Book ${id} not found` });
+  const book = await Book.findOne({ _id: id, owner: req.user._id });
+  if (!book) return bookNotFound(res, id);
 
-  const data = pick(req.body, BOOK_FIELDS);
+  const data = pick(req.body, BOOK_FIELDS); // owner is not in BOOK_FIELDS: it cannot change
   const problem = await authorProblem(data.author);
   if (problem) return bad(res, problem);
 
@@ -268,12 +338,11 @@ app.put('/api/books/:id', route(async (req, res) => {
   res.json(book);
 }));
 
-app.patch('/api/books/:id', route(async (req, res) => {
-  const id = checkId(req, res);
-  if (!id) return;
+app.patch('/api/books/:id', validateId, route(async (req, res) => {
+  const { id } = req.params;
   if (!isObject(req.body)) return bad(res, 'request body must be a JSON object');
-  const book = await Book.findById(id);
-  if (!book) return res.status(404).json({ error: `Book ${id} not found` });
+  const book = await Book.findOne({ _id: id, owner: req.user._id });
+  if (!book) return bookNotFound(res, id);
 
   const data = pick(req.body, BOOK_FIELDS);
   const problem = await authorProblem(data.author);
@@ -285,25 +354,26 @@ app.patch('/api/books/:id', route(async (req, res) => {
   res.json(book);
 }));
 
-app.delete('/api/books/:id', route(async (req, res) => {
-  const id = checkId(req, res);
-  if (!id) return;
-  const deleted = await Book.findByIdAndDelete(id);
-  if (!deleted) return res.status(404).json({ error: `Book ${id} not found` });
+app.delete('/api/books/:id', validateId, route(async (req, res) => {
+  const { id } = req.params;
+  const deleted = await Book.findOneAndDelete({ _id: id, owner: req.user._id });
+  if (!deleted) return bookNotFound(res, id);
   res.status(204).end();
 }));
 
-// fallback and errors
+// ---------- 7./8. 404 fallback and error handler (always last) ----------
 
 app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
 
-//Four parameters: Express treats this as the error handler
+// Four parameters: Express treats this as the error handler.
+// Malformed JSON (from express.json) is the client's fault -> 400; anything else -> 500.
+// eslint-disable-next-line no-unused-vars
 app.use((err, req, res, next) => {
   if (err.type === 'entity.parse.failed') {
-    return res.status(400).json({error: 'Malformed JSON in request body'});
+    return res.status(400).json({ error: 'Malformed JSON in request body' });
   }
   console.error(err);
-  res.status(500).json({error:'Something went wrong'});
+  res.status(500).json({ error: 'Something went wrong' });
 });
 
 //start: connect first, then listen
@@ -312,7 +382,10 @@ async function start() {
   const safeUri = MONGODB_URI.replace(/\/\/[^@/]*@/, '//***@'); // never log a password
   try {
     await mongoose.connect(MONGODB_URI, { serverSelectionTimeoutMS: 3000 });
-    await Promise.all([Author.init(), Book.init()]); // indexes are ready before we accept requests
+    await Promise.all([Author.init(), User.init()]);
+    // syncIndexes (not just init): also DROPS indexes that are no longer in the schema,
+    // here the old { author, title } unique index from the previous assignment.
+    await Book.syncIndexes();
   } catch (err) {
     console.error(`Cannot use MongoDB at ${safeUri}: ${err.message}`);
     console.error('Is the database running? Try: docker compose up -d');
