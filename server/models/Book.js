@@ -5,6 +5,14 @@ export const GENRES = ['fiction', 'non-fiction', 'science', 'history', 'fantasy'
 
 const bookSchema = new mongoose.Schema(
   {
+    // Set by the server from the authenticated user, never from the request body.
+    // immutable: even if a route forgot to filter it out, Mongoose would refuse to change it.
+    owner: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      required: [true, 'owner is required'],
+      immutable: true,
+    },
     title: {
       type: String,
       required: [true, 'title is required'],
@@ -84,7 +92,12 @@ const bookSchema = new mongoose.Schema(
   { timestamps: true, strict: true, toJSON: { transform: toJSONTransform } }
 );
 
-// Unique title per author; the title is compared case-insensitively (collation strength 2).
-bookSchema.index({ author: 1, title: 1 }, { unique: true, collation: { locale: 'en', strength: 2 } });
+// Unique title per author PER OWNER: two users may both have "Dune" by Frank Herbert,
+// one user may not have it twice. The title is compared case-insensitively (strength 2).
+// owner comes first, so the index also serves every "this user's books" query.
+bookSchema.index(
+  { owner: 1, author: 1, title: 1 },
+  { unique: true, collation: { locale: 'en', strength: 2 } }
+);
 
 export default mongoose.model('Book', bookSchema);
