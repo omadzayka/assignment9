@@ -88,5 +88,77 @@ export default function BooksPage() {
       setBusy(false);
     }
   }
+// Row actions have no form, so their errors go to the banner.
+  const safe = (fn) => fn().catch((err) => setActionError(err));
 
-  
+  const handleAdd = (data) => mutate(() => createBook(data));
+  const handleEdit = (data) => mutate(() => replaceBook(editing.id, data), () => setEditing(null));
+  const handleToggleRead = (book) =>
+    safe(() => mutate(() => patchBook(book.id, book.read ? { read: false, rating: null } : { read: true })));
+  const handleRate = (book, rating) => safe(() => mutate(() => patchBook(book.id, { rating })));
+  const handleDelete = (book) => {
+    if (!window.confirm(`Delete “${book.title}”?`)) return;
+    const wasLastOnPage = books.length === 1 && filters.page > 1;
+    safe(() =>
+      mutate(
+        () => deleteBook(book.id),
+        () => { if (wasLastOnPage) setFilters((f) => ({ ...f, page: f.page - 1 })); }
+      )
+    );
+  };
+
+  const handleAddAuthor = async (data) => {
+    await createAuthor(data);
+    setAuthorsKey((k) => k + 1);
+  };
+  const handleUpdateAuthor = async (id, changes) => {
+    await updateAuthor(id, changes); // a 403 throws here and AuthorPanel shows the server's message
+    setAuthorsKey((k) => k + 1);
+    setReloadKey((k) => k + 1); // book rows show the author's name
+  };
+  const handleDeleteAuthor = async (author) => {
+    await deleteAuthor(author.id); // a 409 throws here and AuthorPanel shows the server's message
+    setAuthorsKey((k) => k + 1);
+    setFilters((f) => (f.author === author.id ? { ...f, author: '', page: 1 } : f));
+  };
+
+  // Any filter change goes back to page 1.
+  const handleFilterChange = (next) => setFilters({ ...next, page: 1 });
+  const handlePageChange = (page) => setFilters((f) => ({ ...f, page }));
+
+  return (
+    <main>
+      <Header />
+      <StatsPanel stats={stats} error={statsError?.message} />
+      <ErrorMessage error={authorsError} prefix="Could not load authors: " />
+
+      <AuthorPanel authors={authors} isAdmin={isAdmin} onAdd={handleAddAuthor}
+        onUpdate={handleUpdateAuthor} onDelete={handleDeleteAuthor} />
+
+      {editing ? (
+        <BookForm key={editing.id} initial={editing} authors={authors} onSubmit={handleEdit} onCancel={() => setEditing(null)} />
+      ) : (
+        <BookForm authors={authors} onSubmit={handleAdd} />
+      )}
+
+      <Filters filters={filters} authors={authors} onChange={handleFilterChange} />
+      <ErrorMessage error={actionError} />
+
+      {loading && <p>Loading books…</p>}
+      <ErrorMessage error={error} prefix="Could not load books: " />
+      {!loading && !error && books.length === 0 && <p className="muted">No books match these filters.</p>}
+      {!error && books.length > 0 && (
+        <ul style={{ padding: 0 }}>
+          {books.map((b) => (
+            <BookItem key={b.id} book={b} busy={busy} onToggleRead={handleToggleRead}
+              onRate={handleRate} onEdit={setEditing} onDelete={handleDelete} />
+          ))}
+        </ul>
+      )}
+      {!error && (
+        <Pagination page={filters.page} total={total} pageSize={PAGE_SIZE} disabled={loading} onPageChange={handlePageChange} />
+      )}
+    </main>
+  );
+}
+
