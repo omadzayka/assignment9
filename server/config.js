@@ -19,3 +19,4 @@ if (typeof JWT_SECRET !== 'string' || JWT_SECRET.length < 32) {
   );
   process.exit(1);
 }
+
