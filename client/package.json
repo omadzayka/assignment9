@@ -3,11 +3,11 @@
   "private": true,
   "version": "0.0.0",
   "type": "module",
-  "scripts": {
-    "dev": "vite",
-    "build": "vite build",
-    "lint": "eslint .",
-    "preview": "vite preview"
+    "scripts": {
+    "start": "node --env-file=.env server.js",
+    "dev": "node --watch --env-file=.env server.js",
+    "seed": "node --env-file=.env seed.js",
+    "seed-admin": "node --env-file=.env seed-admin.js"
   },
   "dependencies": {
     "react": "^19.3.1",
