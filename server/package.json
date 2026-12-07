@@ -3,10 +3,11 @@
   "version": "2.0.0",
   "type": "module",
   "main": "server.js",
-  "scripts": {
+    "scripts": {
     "start": "node --env-file=.env server.js",
     "dev": "node --watch --env-file=.env server.js",
-    "seed": "node --env-file=.env seed.js"
+    "seed": "node --env-file=.env seed.js",
+    "seed-admin": "node --env-file=.env seed-admin.js"
   },
   "dependencies": {
     "bcrypt": "^6.0.0",
