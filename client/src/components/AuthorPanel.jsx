@@ -1,10 +1,13 @@
 import { useState } from 'react';
 import ErrorMessage from './ErrorMessage.jsx';
 
-// Add and delete authors. The server's message is shown for any failure (e.g. 409).
-export default function AuthorPanel({ authors, onAdd, onDelete }) {
+// Every user may add authors. Only an admin sees Edit and Delete: this only mirrors the
+// server's rule. If a request is refused anyway (403, or 409 for an author with books),
+// the server's message is shown.
+export default function AuthorPanel({ authors, isAdmin, onAdd, onUpdate, onDelete }) {
   const [name, setName] = useState('');
   const [born, setBorn] = useState('');
+  const [editing, setEditing] = useState(null); // { id, name, born } while editing one author
   const [pending, setPending] = useState(false);
   const [error, setError] = useState(null);
 
@@ -22,14 +25,26 @@ export default function AuthorPanel({ authors, onAdd, onDelete }) {
     }
   }
 
+  const toAuthor = (n, b) => (b === '' ? { name: n } : { name: n, born: Number(b) });
+
   async function handleSubmit(e) {
     e.preventDefault();
-    const author = born === '' ? { name } : { name, born: Number(born) };
-    if (await run(() => onAdd(author))) {
+    if (await run(() => onAdd(toAuthor(name, born)))) {
       setName('');
       setBorn('');
     }
   }
+
+  async function handleSave(e) {
+    e.preventDefault();
+    const changes = editing.born === '' ? { name: editing.name, born: null } : toAuthor(editing.name, editing.born);
+    if (await run(() => onUpdate(editing.id, changes))) setEditing(null);
+  }
+
+  const startEdit = (a) => {
+    setError(null);
+    setEditing({ id: a.id, name: a.name, born: a.born == null ? '' : String(a.born) });
+  };
 
   return (
     <section className="card">
@@ -42,13 +57,32 @@ export default function AuthorPanel({ authors, onAdd, onDelete }) {
       <ErrorMessage error={error} />
       {authors.length === 0 && <p className="muted">No authors yet. Add one to start adding books.</p>}
       <ul>
-        {authors.map((a) => (
-          <li key={a.id}>
-            {a.name}{a.born ? ` (b. ${a.born})` : ''}{' '}
-            <button onClick={() => run(() => onDelete(a))} disabled={pending}>Delete</button>
-          </li>
-        ))}
+        {authors.map((a) =>
+          editing?.id === a.id ? (
+            <li key={a.id}>
+              <form className="row" onSubmit={handleSave} style={{ margin: 0 }}>
+                <input aria-label="Name" value={editing.name}
+                  onChange={(e) => setEditing((ed) => ({ ...ed, name: e.target.value }))} />
+                <input aria-label="Born" type="number" value={editing.born}
+                  onChange={(e) => setEditing((ed) => ({ ...ed, born: e.target.value }))} />
+                <button type="submit" disabled={pending}>Save</button>
+                <button type="button" onClick={() => setEditing(null)} disabled={pending}>Cancel</button>
+              </form>
+            </li>
+          ) : (
+            <li key={a.id}>
+              {a.name}{a.born ? ` (b. ${a.born})` : ''}{' '}
+              {isAdmin && (
+                <>
+                  <button onClick={() => startEdit(a)} disabled={pending}>Edit</button>{' '}
+                  <button onClick={() => run(() => onDelete(a))} disabled={pending}>Delete</button>
+                </>
+              )}
+            </li>
+          )
+        )}
       </ul>
     </section>
   );
 }
+
