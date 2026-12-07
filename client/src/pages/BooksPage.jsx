@@ -13,3 +13,80 @@ import ErrorMessage from '../components/ErrorMessage.jsx';
 
 const PAGE_SIZE = 10;
 const INITIAL_FILTERS = { q: '', genre: '', author: '', read: '', sort: '', order: 'asc', page: 1 };
+
+// The signed-in user's books (the server only ever returns the caller's own).
+export default function BooksPage() {
+  const { user } = useAuth();
+  const isAdmin = user.role === 'admin';
+  const [filters, setFilters] = useState(INITIAL_FILTERS);
+  const [books, setBooks] = useState([]);
+  const [total, setTotal] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+  const [stats, setStats] = useState(null);
+  const [statsError, setStatsError] = useState(null);
+  const [authors, setAuthors] = useState([]);
+  const [authorsError, setAuthorsError] = useState(null);
+  const [reloadKey, setReloadKey] = useState(0); // bump after every successful book change
+  const [authorsKey, setAuthorsKey] = useState(0); // bump after every successful author change
+  const [editing, setEditing] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [actionError, setActionError] = useState(null);
+
+  // Books: a new request whenever a filter, the page or reloadKey changes; stale responses are ignored.
+  useEffect(() => {
+    const controller = new AbortController();
+    setLoading(true);
+    setError(null);
+    const { page, order, ...rest } = filters;
+    const params = { ...rest, order: filters.sort ? order : '', page, limit: PAGE_SIZE };
+    listBooks(params, controller.signal)
+      .then(({ books: list, total: count }) => {
+        const lastPage = Math.max(1, Math.ceil(count / PAGE_SIZE));
+        if (list.length === 0 && page > lastPage) {
+          // Never stay on an empty page: go to the last page that exists.
+          setFilters((f) => ({ ...f, page: lastPage }));
+          return;
+        }
+        setBooks(list);
+        setTotal(count);
+        setLoading(false);
+      })
+      .catch((err) => {
+        if (err.name === 'AbortError') return; // superseded by a newer request
+        setError(err);
+        setLoading(false);
+      });
+    return () => controller.abort();
+  }, [filters, reloadKey]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    getStats(controller.signal)
+      .then((data) => { setStats(data); setStatsError(null); })
+      .catch((err) => { if (err.name !== 'AbortError') setStatsError(err); });
+    return () => controller.abort();
+  }, [reloadKey]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    listAuthors(controller.signal)
+      .then((data) => { setAuthors(data); setAuthorsError(null); })
+      .catch((err) => { if (err.name !== 'AbortError') setAuthorsError(err); });
+    return () => controller.abort();
+  }, [authorsKey]);
+
+  // Runs a book mutation; the screen only changes after the server confirms (via reload).
+  async function mutate(action, onSuccess) {
+    setBusy(true);
+    setActionError(null);
+    try {
+      await action();
+      onSuccess?.(); // runs together with the reload below, so there is a single new request
+      setReloadKey((k) => k + 1);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  
