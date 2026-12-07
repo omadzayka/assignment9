@@ -1,6 +1,5 @@
 import { NavLink }from 'react-router';
-import   { useAuth } from './AuthContext.jsx';
- 
+import { useAuth } from "../AuthContext.jsx"; 
 //Who is signed in, navigation and the log-out button. Shown on every protected page.
 
 export default function Header() {
