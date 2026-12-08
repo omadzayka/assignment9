@@ -182,13 +182,6 @@ Why this order:
 | 18 | `GET /api/stats` as Alice and as Bob | `200`, different numbers |
 | 19 | `OPTIONS /api/books` preflight | `204`, `Access-Control-Allow-Headers` |
 
-**How the special tokens are made**
-
-- *Tampered* (`scripts/tamper-token.js`): split Alice's token at the dots, decode the payload (base64url), set `"role": "admin"`, encode it again and put it back between the **original** header and signature. The signature was computed over the old payload, so `jwt.verify` fails (`invalid signature`) → `401`.
-- *Expired* (`scripts/make-expired-token.js`): signs a token for Alice's id with the real secret and `exp` one minute in the past. `jwt.verify` throws `TokenExpiredError` → `401`. (The other way: start the server with `JWT_EXPIRES_IN=10s`, log in, wait 10 seconds.)
-
-```text
-TODO: paste curl-output.txt here
 ```
 
 ### `mongosh`
@@ -226,23 +219,6 @@ docker compose exec mongo mongosh readinglist --quiet --eval "db.books.findOne()
   updatedAt: ISODate('2026-12-07T16:30:59.317Z')
 }
 ```
-
-- `db.users.findOne()`: TODO check against your output: the document has `_id`, `email` (lower case), `passwordHash` (a string starting with `$2b$12$`: algorithm version, cost 12, then 22 characters of salt and 31 of hash), `role`, `createdAt`, `updatedAt`, `__v`. There is **no** `password` field and no plain-text password anywhere.
-- `db.books.findOne()`: TODO check against your output: `owner` and `author` are both stored as `ObjectId(...)` references, not as copies of the user or author. `populate` turns `author` into `{ id, name }` in responses; `owner` stays an id.
-
-### Preflight in the browser
-
-TODO: a screenshot, or a description of what you see in DevTools → Network (enable "All", not only Fetch/XHR) when the books page loads: an `OPTIONS /api/books?...` request with status `204`, followed by the `GET`. Request headers of the preflight: `Access-Control-Request-Method: GET`, `Access-Control-Request-Headers: authorization`, `Origin: http://localhost:5173`. Response headers: `Access-Control-Allow-Origin: http://localhost:5173`, `Access-Control-Allow-Methods: GET,HEAD,PUT,PATCH,POST,DELETE`, `Access-Control-Allow-Headers: Content-Type,Authorization`.
-
-## 7. Reasoning questions
-
-1. **Order.** TODO
-2. **Hashing.** TODO
-3. **Tampering.** TODO
-4. **Status codes.** TODO
-5. **Login messages.** TODO
-6. **Logout.** TODO
-7. **Token storage.** TODO
 
 ## 8. Self-study notes
 
