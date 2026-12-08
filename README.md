@@ -199,7 +199,32 @@ docker compose exec mongo mongosh readinglist --quiet --eval "db.books.findOne()
 ```
 
 ```text
-TODO: paste the output of both commands here
+TODO:
+docker compose exec mongo mongosh readinglist --quiet --eval "db.users.findOne()"
+ {
+  _id: ObjectId('6b16df4362cf1e4f9e68ace7'),
+  email: 'alice@example.com',
+  passwordHash: '$2b$12$A..o5/X7BubjO1KQ1mX0Weh9kfL/xYZy4wn.W4UF.oY2.ErSvuZNS',
+  role: 'user',
+  __v: 0,
+  createdAt: ISODate('2026-12-07T16:30:59.291Z'),
+  updatedAt: ISODate('2026-12-07T16:30:59.291Z')
+}
+docker compose exec mongo mongosh readinglist --quiet --eval "db.books.findOne()"
+{
+  _id: ObjectId('6b16df4362cf1e4f9e68acf0'),
+  owner: ObjectId('6b16df4362cf1e4f9e68ace7'),
+  title: 'Dune',
+  author: ObjectId('6b16df4362cf1e4f9e68acea'),
+  year: 1965,
+  genre: 'fiction',
+  read: true,
+  rating: 5,
+  tags: [ 'classic', 'space' ],
+  __v: 0,
+  createdAt: ISODate('2026-12-07T16:30:59.317Z'),
+  updatedAt: ISODate('2026-12-07T16:30:59.317Z')
+}
 ```
 
 - `db.users.findOne()`: TODO check against your output: the document has `_id`, `email` (lower case), `passwordHash` (a string starting with `$2b$12$`: algorithm version, cost 12, then 22 characters of salt and 31 of hash), `role`, `createdAt`, `updatedAt`, `__v`. There is **no** `password` field and no plain-text password anywhere.
